@@ -125,42 +125,42 @@ async function api(url, options = {}) {
 }
 
 async function refreshDashboard() {
-  state.dashboard = await api(`/api/dashboard${queryFromObject(state.filtros.dashboard)}`);
+  state.dashboard = await db.getDashboard(state.filtros.dashboard);
   renderDashboard();
 }
 
 async function refreshCaixa() {
-  state.caixa = await api(`/api/caixa${queryFromObject(state.filtros.caixa)}`);
+  state.caixa = await db.getCaixa(state.filtros.caixa);
   renderCaixa();
 }
 
 async function refreshProdutos() {
-  state.produtos = await api(`/api/produtos${queryFromObject(state.filtros.produtos)}`);
+  state.produtos = await db.getProdutos(state.filtros.produtos);
   renderProdutos();
 }
 
 async function refreshEncomendasClientes() {
-  state.encomendasClientes = await api(`/api/encomendas${queryFromObject(state.filtros.encomendasClientes)}`);
+  state.encomendasClientes = await db.getEncomendas(state.filtros.encomendasClientes);
   renderEncomendasClientes();
 }
 
 async function refreshGastos() {
-  state.gastos = await api(`/api/gastos${queryFromObject(state.filtros.gastos)}`);
+  state.gastos = await db.getGastos(state.filtros.gastos);
   renderGastos();
 }
 
 async function refreshMateriais() {
-  state.materiais = await api(`/api/materiais${queryFromObject(state.filtros.materiais)}`);
+  state.materiais = await db.getMateriais(state.filtros.materiais);
   renderMateriais();
 }
 
 async function refreshEncomendados() {
-  state.encomendados = await api(`/api/materiais-encomendados${queryFromObject(state.filtros.encomendados)}`);
+  state.encomendados = await db.getMateriaisEncomendados(state.filtros.encomendados);
   renderEncomendados();
 }
 
 async function refreshAlertas() {
-  state.alertas = await api("/api/alertas");
+  state.alertas = await db.getAlertas();
   renderAlertas();
 }
 
@@ -266,14 +266,14 @@ function bindFilters(formId, sectionName, refreshFn, clearDefaults) {
   }
 }
 
-function bindCreate(formId, endpoint, refreshFn) {
+function bindCreate(formId, createFn, refreshFn) {
   const form = document.getElementById(formId);
   if (!form) return;
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     try {
-      await api(endpoint, { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+      await createFn(Object.fromEntries(new FormData(form)));
       form.reset();
       await refreshFn();
       await refreshDashboard();
@@ -427,7 +427,7 @@ function renderCaixa() {
         origem: "manual",
       };
 
-      await api("/api/caixa", { method: "POST", body: JSON.stringify(payload) });
+      await db.createCaixaManual(payload);
       formCaixa.reset();
       formCaixa.querySelector("select[name='tipo']").value = "entrada";
       await refreshAll();
@@ -445,7 +445,7 @@ function renderCaixa() {
       const valor = prompt("Valor", String(item.valor || "0"));
       if (valor === null) return;
       try {
-        await api(`/api/caixa/${item.id}`, { method: "PUT", body: JSON.stringify({ descricao, valor }) });
+        await db.updateCaixa(item.id, { descricao, valor });
         await refreshAll();
       } catch (err) {
         alert(err.message);
@@ -457,7 +457,7 @@ function renderCaixa() {
     btn.addEventListener("click", async () => {
       if (!confirm("Excluir movimentacao financeira?")) return;
       try {
-        await api(`/api/caixa/${btn.dataset.id}`, { method: "DELETE" });
+        await db.deleteCaixa(btn.dataset.id);
         await refreshAll();
       } catch (err) {
         alert(err.message);
@@ -527,7 +527,7 @@ function renderProdutos() {
         status: formData.status || "disponível",
       };
 
-      await api("/api/produtos", { method: "POST", body: JSON.stringify(payload) });
+      await db.createProduto(payload);
       formProduto.reset();
       formProduto.querySelector("select[name='status']").value = "disponível";
       await refreshAll();
@@ -554,10 +554,7 @@ function renderProdutos() {
       const formaPagamento = prompt("Forma de pagamento", "nao informado");
       if (formaPagamento === null) return;
       try {
-        const result = await api(`/api/produtos/${btn.dataset.id}/vender`, {
-          method: "POST",
-          body: JSON.stringify({ quantidade: quantidadeVendida, reduzirEstoque, formaPagamento }),
-        });
+        const result = await db.venderProduto(btn.dataset.id, { quantidade: quantidadeVendida, reduzirEstoque, formaPagamento });
         await refreshAll();
         showToast(`Venda registrada no caixa: ${fmtMoney(result.movimentacao?.valor || 0)}`);
       } catch (err) {
@@ -577,7 +574,7 @@ function renderProdutos() {
       const quantidadeEstoque = prompt("Quantidade estoque", String(produto.quantidadeEstoque || "0"));
       if (quantidadeEstoque === null) return;
       try {
-        await api(`/api/produtos/${produto.id}`, { method: "PUT", body: JSON.stringify({ nome, valorVenda, quantidadeEstoque }) });
+        await db.updateProduto(produto.id, { nome, valorVenda, quantidadeEstoque });
         await refreshAll();
       } catch (err) {
         alert(err.message);
@@ -589,7 +586,7 @@ function renderProdutos() {
     btn.addEventListener("click", async () => {
       if (!confirm("Excluir produto?")) return;
       try {
-        await api(`/api/produtos/${btn.dataset.id}`, { method: "DELETE" });
+        await db.deleteProduto(btn.dataset.id);
         await refreshAll();
       } catch (err) {
         alert(err.message);
@@ -654,7 +651,7 @@ function renderEncomendasClientes() {
   `;
 
   bindFilters("formFiltroEncomendasClientes", "encomendasClientes", refreshEncomendasClientes, { busca: "", status: "" });
-  bindCreate("formEncomendaCliente", "/api/encomendas", refreshEncomendasClientes);
+  bindCreate("formEncomendaCliente", (data) => db.createEncomenda(data), refreshEncomendasClientes);
 
   el.querySelectorAll("[data-action='pay-order']").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -666,10 +663,7 @@ function renderEncomendasClientes() {
       const formaPagamento = prompt("Forma de pagamento", "nao informado");
       if (formaPagamento === null) return;
       try {
-        await api(`/api/encomendas/${order.id}/pagamento`, {
-          method: "POST",
-          body: JSON.stringify({ valor, formaPagamento }),
-        });
+        await db.addPagamento(order.id, { valor, formaPagamento });
         await refreshAll();
       } catch (err) {
         alert(err.message);
@@ -680,32 +674,7 @@ function renderEncomendasClientes() {
   el.querySelectorAll("[data-action='deliver-client-order']").forEach((btn) => {
     btn.addEventListener("click", async () => {
       try {
-        await api(`/api/encomendas/${btn.dataset.id}/entregue`, {
-          method: "POST",
-          body: JSON.stringify({ dataEntrega: todayIso() }),
-        });
-        await refreshEncomendasClientes();
-      } catch (err) {
-        alert(err.message);
-      }
-    });
-  });
-
-  el.querySelectorAll("[data-action='edit-client-order']").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const order = state.encomendasClientes.find((item) => item.id === btn.dataset.id);
-      if (!order) return;
-      const cliente = prompt("Cliente", order.cliente || "");
-      if (cliente === null) return;
-      const descricao = prompt("Descrição", order.descricao || "");
-      if (descricao === null) return;
-      const valorTotal = prompt("Valor total", String(order.valorTotal || 0));
-      if (valorTotal === null) return;
-      try {
-        await api(`/api/encomendas/${order.id}`, {
-          method: "PUT",
-          body: JSON.stringify({ cliente, descricao, valorTotal }),
-        });
+        await db.entregarEncomenda(btn.dataset.id, { dataEntrega: todayIso() });
         await refreshEncomendasClientes();
       } catch (err) {
         alert(err.message);
@@ -717,7 +686,7 @@ function renderEncomendasClientes() {
     btn.addEventListener("click", async () => {
       if (!confirm("Excluir encomenda e os valores recebidos vinculados no caixa?")) return;
       try {
-        await api(`/api/encomendas/${btn.dataset.id}`, { method: "DELETE" });
+        await db.deleteEncomenda(btn.dataset.id);
         await refreshAll();
       } catch (err) {
         alert(err.message);
@@ -770,7 +739,7 @@ function renderGastos() {
   `;
 
   bindFilters("formFiltroGastos", "gastos", refreshGastos, { dataInicio: "", dataFim: "", categoria: "" });
-  bindCreate("formGasto", "/api/gastos", refreshGastos);
+  bindCreate("formGasto", (data) => db.createGasto(data), refreshGastos);
 
   el.querySelectorAll("[data-action='edit-gasto']").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -783,7 +752,7 @@ function renderGastos() {
       const valor = prompt("Valor", String(gasto.valor || "0"));
       if (valor === null) return;
       try {
-        await api(`/api/gastos/${gasto.id}`, { method: "PUT", body: JSON.stringify({ descricao, categoria, valor }) });
+        await db.updateGasto(gasto.id, { descricao, categoria, valor });
         await refreshAll();
       } catch (err) {
         alert(err.message);
@@ -795,7 +764,7 @@ function renderGastos() {
     btn.addEventListener("click", async () => {
       if (!confirm("Excluir gasto e o lancamento vinculado no caixa?")) return;
       try {
-        await api(`/api/gastos/${btn.dataset.id}`, { method: "DELETE" });
+        await db.deleteGasto(btn.dataset.id);
         await refreshAll();
       } catch (err) {
         alert(err.message);
@@ -846,7 +815,7 @@ function renderMateriais() {
   `;
 
   bindFilters("formFiltroMateriais", "materiais", refreshMateriais, { busca: "", categoria: "" });
-  bindCreate("formMaterial", "/api/materiais", refreshMateriais);
+  bindCreate("formMaterial", (data) => db.createMaterial(data), refreshMateriais);
 
   el.querySelectorAll("[data-action='buy-material']").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -856,7 +825,7 @@ function renderMateriais() {
       if (quantidade === null) return;
       const custoUnitario = prompt("Custo unitario (opcional)", "");
       try {
-        await api(`/api/materiais/${btn.dataset.id}/compra`, { method: "POST", body: JSON.stringify({ valor, quantidade, custoUnitario }) });
+        await db.comprarMaterial(btn.dataset.id, { valor, quantidade, custoUnitario });
         await refreshAll();
       } catch (err) {
         alert(err.message);
@@ -877,7 +846,7 @@ function renderMateriais() {
       const custoUnitario = prompt("Custo unitario", String(item.custoUnitario || "0"));
       if (custoUnitario === null) return;
       try {
-        await api(`/api/materiais/${item.id}`, { method: "PUT", body: JSON.stringify({ nome, categoria, quantidade, custoUnitario }) });
+        await db.updateMaterial(item.id, { nome, categoria, quantidade, custoUnitario });
         await refreshAll();
       } catch (err) {
         alert(err.message);
@@ -889,7 +858,7 @@ function renderMateriais() {
     btn.addEventListener("click", async () => {
       if (!confirm("Excluir material?")) return;
       try {
-        await api(`/api/materiais/${btn.dataset.id}`, { method: "DELETE" });
+        await db.deleteMaterial(btn.dataset.id);
         await refreshAll();
       } catch (err) {
         alert(err.message);
@@ -960,7 +929,7 @@ function renderEncomendados() {
   `;
 
   bindFilters("formFiltroEncomendados", "encomendados", refreshEncomendados, { busca: "", status: "", dataInicio: "", dataFim: "" });
-  bindCreate("formEncomendado", "/api/materiais-encomendados", refreshEncomendados);
+  bindCreate("formEncomendado", (data) => db.createMaterialEncomendado(data), refreshEncomendados);
 
   el.querySelectorAll("[data-action='deliver-order']").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -973,7 +942,7 @@ function renderEncomendados() {
         payload.custoUnitario = prompt("Custo unitario", "0") || "0";
       }
       try {
-        await api(`/api/materiais-encomendados/${btn.dataset.id}/entregue`, { method: "POST", body: JSON.stringify(payload) });
+        await db.entregarMaterialEncomendado(btn.dataset.id, payload);
         await refreshAll();
       } catch (err) {
         alert(err.message);
@@ -994,7 +963,7 @@ function renderEncomendados() {
       const status = prompt("Status", item.status || "aguardando envio");
       if (status === null) return;
       try {
-        await api(`/api/materiais-encomendados/${item.id}`, { method: "PUT", body: JSON.stringify({ nome, valor, prazoEntrega, status }) });
+        await db.updateMaterialEncomendado(item.id, { nome, valor, prazoEntrega, status });
         await refreshAll();
       } catch (err) {
         alert(err.message);
@@ -1006,7 +975,7 @@ function renderEncomendados() {
     btn.addEventListener("click", async () => {
       if (!confirm("Excluir material encomendado e saida financeira vinculada?")) return;
       try {
-        await api(`/api/materiais-encomendados/${btn.dataset.id}`, { method: "DELETE" });
+        await db.deleteMaterialEncomendado(btn.dataset.id);
         await refreshAll();
       } catch (err) {
         alert(err.message);
@@ -1046,7 +1015,7 @@ function renderAlertas() {
 
   document.getElementById("btnExportar").addEventListener("click", async () => {
     try {
-      const payload = await api("/api/export");
+      const payload = await db.exportar();
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -1067,7 +1036,7 @@ function renderAlertas() {
     if (!file) return;
     try {
       const payload = JSON.parse(await file.text());
-      await api("/api/import", { method: "POST", body: JSON.stringify(payload) });
+      await db.importar(payload);
       await refreshAll();
       alert("Backup importado com sucesso.");
     } catch (err) {
